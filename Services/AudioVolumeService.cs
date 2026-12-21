@@ -53,9 +53,11 @@ namespace AkiLink.Services;
         [PreserveSig]
         int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);                        // slot 4
         [PreserveSig]
-        int RegisterEndpointNotificationCallback(IMMNotificationClient client);                           // slot 5
+        int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string deviceId, out IMMDevice device);           // slot 5
         [PreserveSig]
-        int UnregisterEndpointNotificationCallback(IMMNotificationClient client);                         // slot 6
+        int RegisterEndpointNotificationCallback(IMMNotificationClient client);                           // slot 6
+        [PreserveSig]
+        int UnregisterEndpointNotificationCallback(IMMNotificationClient client);                         // slot 7
     }
 
     /// <summary>
@@ -80,8 +82,6 @@ namespace AkiLink.Services;
         int OnDefaultDeviceChanged(int dataFlow, int deviceRole, [MarshalAs(UnmanagedType.LPWStr)] string defaultDeviceId); // slot 6
         [PreserveSig]
         int OnPropertyValueChanged([MarshalAs(UnmanagedType.LPWStr)] string deviceId, IntPtr propertyKey); // slot 7
-        [PreserveSig]
-        int OnQueryRemove([MarshalAs(UnmanagedType.LPWStr)] string deviceId);                              // slot 8
     }
 
     [Guid("D666063F-1587-4E43-81F1-B948E807363F")]
@@ -127,13 +127,15 @@ namespace AkiLink.Services;
         [PreserveSig]
         int GetMute(out int muted);                                                 // slot 15
         [PreserveSig]
-        int SetVolumeStep(uint stepDirection);                                      // slot 16
+        int GetVolumeStepInfo(out uint step, out uint stepCount);                   // slot 16
         [PreserveSig]
-        int GetVolumeStepInfo(out uint step, out uint stepCount);                   // slot 17
+        int VolumeStepUp(in Guid eventContext);                                     // slot 17
         [PreserveSig]
-        int QueryHardwareSupport(out uint hardwareSupportMask);                     // slot 18
+        int VolumeStepDown(in Guid eventContext);                                   // slot 18
         [PreserveSig]
-        int GetVolumeRange(out float minDB, out float maxDB, out float incrementDB); // slot 19
+        int QueryHardwareSupport(out uint hardwareSupportMask);                     // slot 19
+        [PreserveSig]
+        int GetVolumeRange(out float minDB, out float maxDB, out float incrementDB); // slot 20
     }
 
     [Guid("657804FA-D6AD-4496-8A60-352752AF4F89")]
@@ -250,8 +252,6 @@ namespace AkiLink.Services;
         }
 
         public int OnPropertyValueChanged(string deviceId, IntPtr propertyKey) => S_OK;
-
-        public int OnQueryRemove(string deviceId) => S_OK;
     }
 
     // ────────────────────────────── State ──────────────────────────────

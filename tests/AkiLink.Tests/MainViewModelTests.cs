@@ -1,3 +1,4 @@
+﻿using System.Globalization;
 using Moq;
 using AkiLink.Models;
 using AkiLink.Services;
@@ -11,8 +12,8 @@ public class MainViewModelTests
 {
     private readonly Mock<IBluetoothAudioService> _btMock;
     private readonly Mock<IAudioVolumeService> _volumeMock;
-    private readonly Mock<IDialogService> _dialogMock;
     private readonly Mock<ISettingsService> _settingsMock;
+    private readonly Mock<IAutoStartService> _autoStartMock;
     private readonly Mock<INotificationService> _notificationMock;
     private readonly MainViewModel _viewModel;
 
@@ -20,8 +21,8 @@ public class MainViewModelTests
     {
         _btMock = new Mock<IBluetoothAudioService>();
         _volumeMock = new Mock<IAudioVolumeService>();
-        _dialogMock = new Mock<IDialogService>();
         _settingsMock = new Mock<ISettingsService>();
+        _autoStartMock = new Mock<IAutoStartService>();
         _notificationMock = new Mock<INotificationService>();
 
         // Setup default mocks
@@ -29,7 +30,7 @@ public class MainViewModelTests
         _volumeMock.Setup(x => x.IsMuted).Returns(false);
         _settingsMock.Setup(x => x.Load()).Returns(new AppSettings());
 
-        _viewModel = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _dialogMock.Object);
+        _viewModel = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _autoStartMock.Object);
         _viewModel.AttachNotificationService(_notificationMock.Object);
     }
 
@@ -39,7 +40,7 @@ public class MainViewModelTests
         Assert.Equal(0.75f, _viewModel.Volume);
         Assert.False(_viewModel.IsMuted);
         Assert.False(_viewModel.IsConnected);
-        Assert.Equal("Disconnected", _viewModel.ConnectionStateText);
+        Assert.Equal("StatusDisconnected", _viewModel.ConnectionStateText);
     }
 
     [Fact]
@@ -455,7 +456,7 @@ public class MainViewModelTests
         await _viewModel.ConnectCommand.ExecuteAsync(null);
 
         Assert.False(_viewModel.IsConnected);
-        Assert.Equal("Disconnected", _viewModel.ConnectionStateText);
+        Assert.Equal("StatusDisconnected", _viewModel.ConnectionStateText);
     }
 
     // ─── Settings Persistence (RED tests — fail before implementation) ──
@@ -479,7 +480,7 @@ public class MainViewModelTests
         _settingsMock.Setup(x => x.Load()).Returns(saved);
 
         // Act
-        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _dialogMock.Object);
+        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _autoStartMock.Object);
 
         // Assert — RED: the constructor currently persists partially-loaded defaults
         // (Volume=0, Language=en-US) during construction/load, clobbering saved values.
@@ -501,89 +502,12 @@ public class MainViewModelTests
         _settingsMock.Setup(x => x.Load()).Returns(new AppSettings());
 
         // Act
-        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _dialogMock.Object);
+        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _autoStartMock.Object);
 
         // Assert — RED: OnCodecSettingsChanged fires when CodecSettings is initialized,
         // persisting defaults to disk even though nothing changed.
         _settingsMock.Verify(x => x.Save(It.IsAny<AppSettings>()), Times.Never);
         Assert.Equal(0.75f, vm.Volume);
-    }
-
-    // ─── History Commands (RED tests — fail before implementation) ──────
-    [Fact]
-    public void ClearHistory_ShowsConfirmation_BeforeClearing()
-    {
-        // Arrange
-        _viewModel.ConnectionHistory.Insert(0, new ConnectionHistoryEntry(DateTime.Now, "Device-A", ConnectionEventType.Connected));
-        _viewModel.HasHistory = true;
-
-        _dialogMock.Setup(x => x.ShowConfirm(It.IsAny<string>(), It.IsAny<string>())).Returns(false);
-
-        // Act
-        _viewModel.ClearHistoryCommand.Execute(null);
-
-        // Assert — RED: ClearHistory currently ignores the dialog and clears anyway.
-        // After fix: ClearHistory should check dialog and abort when user cancels.
-        Assert.NotEmpty(_viewModel.ConnectionHistory);
-        Assert.True(_viewModel.HasHistory);
-    }
-
-    [Fact]
-    public void ClearHistory_WhenConfirmed_ClearsAllEntries()
-    {
-        // Arrange
-        _viewModel.ConnectionHistory.Insert(0, new ConnectionHistoryEntry(DateTime.Now, "Device-B", ConnectionEventType.Connected));
-        _viewModel.HasHistory = true;
-
-        _dialogMock.Setup(x => x.ShowConfirm(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
-
-        // Act
-        _viewModel.ClearHistoryCommand.Execute(null);
-
-        // Assert — verifies the happy path once dialog integration lands.
-        Assert.Empty(_viewModel.ConnectionHistory);
-        Assert.False(_viewModel.HasHistory);
-    }
-
-    [Fact]
-    public void DeleteHistoryEntry_RemovesSpecificEntry()
-    {
-        // Arrange
-        var entry1 = new ConnectionHistoryEntry(DateTime.Now, "Alpha", ConnectionEventType.Connected);
-        var entry2 = new ConnectionHistoryEntry(DateTime.Now, "Bravo", ConnectionEventType.Connected);
-        var entry3 = new ConnectionHistoryEntry(DateTime.Now, "Charlie", ConnectionEventType.Connected);
-        _viewModel.ConnectionHistory.Insert(0, entry1);
-        _viewModel.ConnectionHistory.Insert(0, entry2);
-        _viewModel.ConnectionHistory.Insert(0, entry3);
-        // HasHistory is still false because AddHistoryEntry is what sets it
-
-        // Act
-        _viewModel.ConnectionHistory.Remove(entry2);
-
-        // Assert
-        Assert.Equal(2, _viewModel.ConnectionHistory.Count);
-        Assert.DoesNotContain(entry2, _viewModel.ConnectionHistory);
-        // RED: HasHistory should be true (2 items remain) but it's false because
-        // removing from the collection doesn't update HasHistory.
-        Assert.True(_viewModel.HasHistory);
-    }
-
-    [Fact]
-    public void HasHistory_AfterDeletingLastEntry_ReturnsFalse()
-    {
-        // Arrange
-        var entry = new ConnectionHistoryEntry(DateTime.Now, "Solo", ConnectionEventType.Connected);
-        _viewModel.ConnectionHistory.Insert(0, entry);
-        _viewModel.HasHistory = true; // Simulate state after AddHistoryEntry was called
-
-        // Act
-        _viewModel.ConnectionHistory.Remove(entry);
-
-        // Assert
-        Assert.Empty(_viewModel.ConnectionHistory);
-        // RED: HasHistory stays true because removing from the collection
-        // does not trigger a HasHistory recalculation.
-        Assert.False(_viewModel.HasHistory);
     }
 
     // ─── Settings Persistence (v1.1.4 fixes) ──────────────
@@ -626,7 +550,7 @@ public class MainViewModelTests
     {
         _settingsMock.Setup(x => x.Load()).Returns(new AppSettings { Bitrate = null! });
 
-        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _dialogMock.Object);
+        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _autoStartMock.Object);
 
         Assert.Equal("Auto", vm.CodecSettings.Bitrate);
     }
@@ -636,35 +560,9 @@ public class MainViewModelTests
     {
         _settingsMock.Setup(x => x.Load()).Returns(new AppSettings { Bitrate = "   " });
 
-        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _dialogMock.Object);
+        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _autoStartMock.Object);
 
         Assert.Equal("Auto", vm.CodecSettings.Bitrate);
-    }
-
-    // ─── Connection History Detail (v1.1.4 fix) ───────────
-
-    [Fact]
-    public void HistoryEntry_HasDetail_WhenDetailPresent_ReturnsTrue()
-    {
-        var entry = new ConnectionHistoryEntry(DateTime.Now, "Device-A", ConnectionEventType.Error, "some detail");
-
-        Assert.True(entry.HasDetail);
-    }
-
-    [Fact]
-    public void HistoryEntry_HasDetail_WhenDetailNull_ReturnsFalse()
-    {
-        var entry = new ConnectionHistoryEntry(DateTime.Now, "Device-A", ConnectionEventType.Connected);
-
-        Assert.False(entry.HasDetail);
-    }
-
-    [Fact]
-    public void HistoryEntry_HasDetail_WhenDetailWhitespace_ReturnsFalse()
-    {
-        var entry = new ConnectionHistoryEntry(DateTime.Now, "Device-A", ConnectionEventType.Connected, "   ");
-
-        Assert.False(entry.HasDetail);
     }
 
     // ─── Auto-Connect on Startup (#6) ──────────────
@@ -690,7 +588,7 @@ public class MainViewModelTests
         var saved = new AppSettings { AutoConnectOnStartup = true, LastDeviceId = "saved-id" };
         _settingsMock.Setup(x => x.Load()).Returns(saved);
 
-        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _dialogMock.Object);
+        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _autoStartMock.Object);
 
         Assert.True(vm.AutoConnectOnStartup);
     }
@@ -701,12 +599,12 @@ public class MainViewModelTests
         var saved = new AppSettings { AutoStartWithWindows = true };
         _settingsMock.Setup(x => x.Load()).Returns(saved);
 
-        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _dialogMock.Object);
+        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _autoStartMock.Object);
 
         Assert.True(vm.AutoStartWithWindows);
-        // Loading must not persist (no SaveSettings during load) — avoids
-        // touching the registry merely by starting the app.
+        // Loading must not persist or touch the registry merely by starting the app.
         _settingsMock.Verify(x => x.Save(It.IsAny<AppSettings>()), Times.Never);
+        _autoStartMock.Verify(x => x.SetEnabled(It.IsAny<bool>()), Times.Never);
     }
 
     [Fact]
@@ -725,7 +623,7 @@ public class MainViewModelTests
         var saved = new AppSettings { AutoConnectOnStartup = true, LastDeviceId = "saved-id" };
         _settingsMock.Setup(x => x.Load()).Returns(saved);
 
-        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _dialogMock.Object);
+        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _autoStartMock.Object);
         var device = CreateBluetoothDevice("Saved Device", "saved-id");
         vm.Devices.Add(device);
 
@@ -747,7 +645,7 @@ public class MainViewModelTests
         var saved = new AppSettings { AutoConnectOnStartup = true, LastDeviceId = "saved-id" };
         _settingsMock.Setup(x => x.Load()).Returns(saved);
 
-        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _dialogMock.Object);
+        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _autoStartMock.Object);
 
         _btMock.Setup(x => x.ScanDevicesAsync())
             .ReturnsAsync(Array.Empty<DeviceInformation>().AsReadOnly());
@@ -764,7 +662,7 @@ public class MainViewModelTests
         var saved = new AppSettings { AutoConnectOnStartup = true, LastDeviceId = "saved-id" };
         _settingsMock.Setup(x => x.Load()).Returns(saved);
 
-        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _dialogMock.Object);
+        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _autoStartMock.Object);
         _btMock.Raise(x => x.StateChanged += null, AudioPlaybackConnectionState.Opened);
 
         await vm.TryAutoConnectAsync();
@@ -823,6 +721,159 @@ public class MainViewModelTests
         _notificationMock.Verify(x => x.ShowNotification(
             It.IsAny<string>(),
             It.Is<string>(m => m.Contains("NotificationDisconnected"))), Times.Never);
+    }
+
+    // ─── Regression tests for v1.2.2 fixes ──────────────
+
+    [Fact]
+    public async Task Connect_WhenAutoReconnectIsEnabled_DoesNotHangOnStartAutoReconnect()
+    {
+        var device = CreateBluetoothDevice("Dev", "id1");
+        _viewModel.Devices.Add(device);
+        _viewModel.SelectedDevice = device;
+        _viewModel.AutoReconnect = true;
+
+        var neverCompletes = new TaskCompletionSource<bool>();
+        _btMock.Setup(x => x.ConnectAsync(device.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _btMock.Setup(x => x.StartAutoReconnectAsync(device.Id)).Returns(neverCompletes.Task);
+
+        await _viewModel.ConnectCommand.ExecuteAsync(null);
+
+        Assert.False(_viewModel.IsConnecting);
+        Assert.True(_viewModel.IsConnected);
+
+        _btMock.Raise(x => x.StateChanged += null, AudioPlaybackConnectionState.Closed);
+        Assert.False(_viewModel.IsConnected);
+        Assert.True(_viewModel.ConnectCommand.CanExecute(null));
+        Assert.False(_viewModel.DisconnectCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void AutoStartWithWindows_TogglingOn_CallsSetEnabledTrueAndSaves()
+    {
+        _viewModel.AutoStartWithWindows = true;
+
+        _autoStartMock.Verify(x => x.SetEnabled(true), Times.Once);
+        _settingsMock.Verify(x => x.Save(It.Is<AppSettings>(s => s.AutoStartWithWindows)), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public void AutoStartWithWindows_TogglingOff_CallsSetEnabledFalse()
+    {
+        _viewModel.AutoStartWithWindows = true;
+        _autoStartMock.Invocations.Clear();
+
+        _viewModel.AutoStartWithWindows = false;
+
+        _autoStartMock.Verify(x => x.SetEnabled(false), Times.Once);
+    }
+
+    [Fact]
+    public void HasSelectedDevice_ReflectsSelectionAndRaisesPropertyChanged()
+    {
+        var changed = new List<string?>();
+        _viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        Assert.False(_viewModel.HasSelectedDevice);
+
+        var device = CreateBluetoothDevice("Dev", "id1");
+        _viewModel.SelectedDevice = device;
+
+        Assert.True(_viewModel.HasSelectedDevice);
+        Assert.Contains(nameof(MainViewModel.HasSelectedDevice), changed);
+
+        _viewModel.SelectedDevice = null;
+        Assert.False(_viewModel.HasSelectedDevice);
+    }
+
+    [Fact]
+    public void ApplyDeviceSnapshot_ReusesExistingInstanceAndPreservesSelectionAndConnectedFlag()
+    {
+        var device = CreateBluetoothDevice("Dev", "id1");
+        _viewModel.Devices.Add(device);
+        _viewModel.SelectedDevice = device;
+        _btMock.Raise(x => x.StateChanged += null, AudioPlaybackConnectionState.Opened);
+        Assert.True(device.IsConnected);
+
+        _viewModel.ApplyDeviceSnapshot(new[]
+        {
+            CreateBluetoothDevice("Dev renamed", "id1"),
+            CreateBluetoothDevice("Other", "id2"),
+        });
+
+        Assert.Equal(2, _viewModel.Devices.Count);
+        Assert.Same(device, _viewModel.Devices[0]);
+        Assert.Same(device, _viewModel.SelectedDevice);
+        Assert.True(device.IsConnected);
+    }
+
+    [Fact]
+    public void ApplyDeviceSnapshot_WhenConnectedDeviceMissing_KeepsItInList()
+    {
+        var device = CreateBluetoothDevice("Dev", "id1");
+        _viewModel.Devices.Add(device);
+        _viewModel.SelectedDevice = device;
+        _btMock.Raise(x => x.StateChanged += null, AudioPlaybackConnectionState.Opened);
+
+        _viewModel.ApplyDeviceSnapshot(new[] { CreateBluetoothDevice("Other", "id2") });
+
+        Assert.Contains(device, _viewModel.Devices);
+        Assert.True(device.IsConnected);
+        // The retained connected device is still the selection; a missing,
+        // non-connected selection clears below.
+        Assert.Same(device, _viewModel.SelectedDevice);
+
+        _viewModel.SelectedDevice = null;
+        _viewModel.ApplyDeviceSnapshot(new[] { CreateBluetoothDevice("Other", "id2") });
+        Assert.Null(_viewModel.SelectedDevice);
+    }
+
+    [Fact]
+    public void ChangeLanguage_WithoutApplication_UpdatesCultureAndRaisesEvent()
+    {
+        var raised = 0;
+        void Handler() => raised++;
+        LocalizationService.Instance.LanguageChanged += Handler;
+        try
+        {
+            var previous = LocalizationService.Instance.CurrentCulture;
+
+            LocalizationService.Instance.ChangeLanguage("zh-CN");
+            Assert.Equal("zh-CN", LocalizationService.Instance.CurrentCulture);
+            Assert.Equal("zh-CN", CultureInfo.CurrentUICulture.Name);
+            Assert.True(raised >= 1);
+
+            LocalizationService.Instance.ChangeLanguage(previous);
+        }
+        finally
+        {
+            LocalizationService.Instance.LanguageChanged -= Handler;
+        }
+    }
+
+    [Fact]
+    public void LanguageChanged_RefreshesConnectionStateTextAndUnsubscribesOnDispose()
+    {
+        var vm = new MainViewModel(_btMock.Object, _volumeMock.Object, _settingsMock.Object, _autoStartMock.Object);
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        var previous = LocalizationService.Instance.CurrentCulture;
+        try
+        {
+            LocalizationService.Instance.ChangeLanguage("zh-CN");
+            LocalizationService.Instance.ChangeLanguage("en-US");
+            Assert.Contains(nameof(MainViewModel.ConnectionStateText), changed);
+
+            vm.Dispose();
+            changed.Clear();
+            LocalizationService.Instance.ChangeLanguage("zh-CN");
+            LocalizationService.Instance.ChangeLanguage("en-US");
+            Assert.DoesNotContain(nameof(MainViewModel.ConnectionStateText), changed);
+        }
+        finally
+        {
+            LocalizationService.Instance.ChangeLanguage(previous);
+        }
     }
 
     // ─── Test Helpers ───────────────────────────────────

@@ -1,4 +1,4 @@
-<Window x:Class="AkiLink.MainWindow"
+﻿<Window x:Class="AkiLink.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:models="clr-namespace:AkiLink.Models"
@@ -89,17 +89,17 @@
                             Click="MinimizeButton_Click"
                             Style="{StaticResource WindowControlButtonStyle}"
                             Content="─"
-                            ToolTip="Minimize" />
+                            ToolTip="{DynamicResource WindowMinimize}" />
                     <Button x:Name="MaximizeButton"
                             Click="MaximizeButton_Click"
                             Style="{StaticResource WindowControlButtonStyle}"
                             Content="□"
-                            ToolTip="Maximize" />
+                            ToolTip="{DynamicResource WindowMaximize}" />
                     <Button x:Name="CloseButton"
                             Click="CloseButton_Click"
                             Style="{StaticResource WindowCloseButtonStyle}"
                             Content="✕"
-                            ToolTip="Close" />
+                            ToolTip="{DynamicResource WindowClose}" />
                 </StackPanel>
             </Grid>
         </Border>
@@ -218,13 +218,8 @@
                                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                                         <TextBlock Style="{StaticResource CaptionTextStyle}"
                                                    Margin="0,0,10,0"
-                                                   VerticalAlignment="Center">
-                                            <TextBlock.Text>
-                                                <MultiBinding StringFormat="{}{0}">
-                                                    <Binding Path="Devices.Count" />
-                                                </MultiBinding>
-                                            </TextBlock.Text>
-                                        </TextBlock>
+                                                   VerticalAlignment="Center"
+                                                   Text="{Binding Devices.Count}" />
                                         <Button Command="{Binding RefreshDevicesCommand}"
                                                 Content="{DynamicResource DeviceRefresh}"
                                                 Style="{StaticResource GhostButtonStyle}"
@@ -334,7 +329,7 @@
 
                                     <!-- Selected device info -->
                                     <Grid Margin="0,0,0,12"
-                                          Visibility="{Binding SelectedDevice, Converter={StaticResource BoolToVisibilityConverter}}">
+                                          Visibility="{Binding HasSelectedDevice, Converter={StaticResource BoolToVisibilityConverter}}">
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
@@ -458,6 +453,11 @@
                                 <StackPanel>
                                     <TextBlock Text="{DynamicResource SettingsCodec}"
                                                Style="{StaticResource SubheadingTextStyle}"
+                                               ToolTip="{DynamicResource TooltipCodec}"
+                                               Margin="0,0,0,4" />
+                                    <TextBlock Text="{DynamicResource CodecDescription}"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               TextWrapping="Wrap"
                                                Margin="0,0,0,12" />
                                     <WrapPanel Margin="0,0,0,8">
                                         <Button Content="{DynamicResource CodecAuto}"
@@ -554,9 +554,10 @@
                                 <StackPanel>
                                     <TextBlock Text="{DynamicResource SettingsBitrate}"
                                                Style="{StaticResource SubheadingTextStyle}"
+                                               ToolTip="{DynamicResource TooltipBitrate}"
                                                Margin="0,0,0,12" />
                                     <WrapPanel Margin="0,0,0,4">
-                                        <Button Content="Auto"
+                                        <Button Content="{DynamicResource BitrateAuto}"
                                                 Command="{Binding SelectBitrateCommand}"
                                                 CommandParameter="Auto"
                                                 Margin="0,0,8,8">
@@ -667,9 +668,10 @@
                                 <StackPanel>
                                     <TextBlock Text="{DynamicResource SettingsSampleRate}"
                                                Style="{StaticResource SubheadingTextStyle}"
+                                               ToolTip="{DynamicResource TooltipSampleRate}"
                                                Margin="0,0,0,12" />
                                     <WrapPanel Margin="0,0,0,4">
-                                        <Button Content="44100 Hz"
+                                        <Button Content="{DynamicResource SampleRate44100}"
                                                 Command="{Binding SelectSampleRateCommand}"
                                                 CommandParameter="44100"
                                                 Margin="0,0,8,8">
@@ -686,7 +688,7 @@
                                                 </Style>
                                             </Button.Style>
                                         </Button>
-                                        <Button Content="48000 Hz"
+                                        <Button Content="{DynamicResource SampleRate48000}"
                                                 Command="{Binding SelectSampleRateCommand}"
                                                 CommandParameter="48000"
                                                 Margin="0,0,8,8">
@@ -712,6 +714,11 @@
                                 <StackPanel>
                                     <TextBlock Text="{DynamicResource SettingsTransmission}"
                                                Style="{StaticResource SubheadingTextStyle}"
+                                               ToolTip="{DynamicResource TooltipTransmission}"
+                                               Margin="0,0,0,4" />
+                                    <TextBlock Text="{DynamicResource TransmissionDesc}"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               TextWrapping="Wrap"
                                                Margin="0,0,0,12" />
                                     <WrapPanel Margin="0,0,0,4">
                                         <Button Content="{DynamicResource ModeBalanced}"

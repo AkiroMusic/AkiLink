@@ -1,4 +1,4 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AkiLink.Models;
 
@@ -41,27 +41,4 @@ public partial class AudioCodecSettings : ObservableObject
 
     [ObservableProperty]
     private TransmissionMode _transmissionMode = TransmissionMode.Balanced;
-
-    // Available options for UI binding
-    public static PreferredCodec[] CodecOptions { get; } = [
-        PreferredCodec.Auto,
-        PreferredCodec.SBC,
-        PreferredCodec.AAC,
-        PreferredCodec.AptX,
-        PreferredCodec.LDAC
-    ];
-
-    public static string[] BitrateOptions { get; } = [
-        "Auto", "64k", "96k", "128k", "192k", "256k", "320k", "512k", "990k"
-    ];
-
-    public static int[] SampleRateOptions { get; } = [
-        44100, 48000
-    ];
-
-    public static TransmissionMode[] TransmissionOptions { get; } = [
-        TransmissionMode.Balanced,
-        TransmissionMode.BestQuality,
-        TransmissionMode.LowLatency
-    ];
 }

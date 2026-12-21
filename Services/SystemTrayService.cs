@@ -10,6 +10,9 @@ public class SystemTrayService : INotificationService, IDisposable
     private readonly ILogger<SystemTrayService>? _logger;
     private TaskbarIcon? _taskbarIcon;
     private Window _mainWindow;
+    private MenuItem? _showMenuItem;
+    private MenuItem? _quitMenuItem;
+    private LocalizationService? _localization;
     private bool _disposed;
 
     public SystemTrayService(Window mainWindow, ILogger<SystemTrayService>? logger = null)
@@ -27,29 +30,29 @@ public class SystemTrayService : INotificationService, IDisposable
         _taskbarIcon = new TaskbarIcon
         {
             Icon = icon,
-            ToolTipText = "AkiLink - Bluetooth Audio Receiver",
+            ToolTipText = FormatTrayToolTip(),
             Visibility = Visibility.Visible
         };
 
         // Create context menu
         var contextMenu = new ContextMenu();
 
-        var showMenuItem = new MenuItem
+        _showMenuItem = new MenuItem
         {
-            Header = "Show Window (_Show)",
+            Header = LocalizationService.GetString("TrayShowWindow"),
             IsCheckable = false
         };
-        showMenuItem.Click += (_, _) => ShowWindow();
-        contextMenu.Items.Add(showMenuItem);
+        _showMenuItem.Click += (_, _) => ShowWindow();
+        contextMenu.Items.Add(_showMenuItem);
 
         contextMenu.Items.Add(new Separator());
 
-        var quitMenuItem = new MenuItem
+        _quitMenuItem = new MenuItem
         {
-            Header = "Quit (_Quit)"
+            Header = LocalizationService.GetString("TrayQuit")
         };
-        quitMenuItem.Click += (_, _) => QuitApplication();
-        contextMenu.Items.Add(quitMenuItem);
+        _quitMenuItem.Click += (_, _) => QuitApplication();
+        contextMenu.Items.Add(_quitMenuItem);
 
         _taskbarIcon.ContextMenu = contextMenu;
 
@@ -57,6 +60,30 @@ public class SystemTrayService : INotificationService, IDisposable
         _taskbarIcon.TrayLeftMouseUp += (_, _) => ShowWindow();
         _taskbarIcon.TrayBalloonTipClicked += (_, _) => ShowWindow();
         _taskbarIcon.PreviewTrayContextMenuOpen += (_, _) => { /* keep focus */ };
+
+        _localization = LocalizationService.Instance;
+        _localization.LanguageChanged += OnLanguageChanged;
+    }
+
+    private static string FormatTrayToolTip() =>
+        LocalizationService.GetString("TrayToolTip", LocalizationService.GetString("AppTitle"));
+
+    private void OnLanguageChanged()
+    {
+        if (_disposed) return;
+        try
+        {
+            if (_taskbarIcon is not null)
+                _taskbarIcon.ToolTipText = FormatTrayToolTip();
+            if (_showMenuItem is not null)
+                _showMenuItem.Header = LocalizationService.GetString("TrayShowWindow");
+            if (_quitMenuItem is not null)
+                _quitMenuItem.Header = LocalizationService.GetString("TrayQuit");
+        }
+        catch
+        {
+            // Best-effort — tray UI may be tearing down.
+        }
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
@@ -123,17 +150,6 @@ public class SystemTrayService : INotificationService, IDisposable
         }
     }
 
-    public void MinimizeToTray()
-    {
-        if (_mainWindow == null) return;
-
-        _mainWindow.Hide();
-        _taskbarIcon?.ShowBalloonTip(
-            "AkiLink",
-            "Application minimized to tray. Audio connection continues.",
-            BalloonIcon.Info);
-    }
-
     /// <summary>
     /// Shows an informational balloon notification via the tray icon.
     /// Best-effort: silently no-ops if the icon is unavailable or disposed,
@@ -156,6 +172,12 @@ public class SystemTrayService : INotificationService, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+
+        if (_localization is not null)
+        {
+            _localization.LanguageChanged -= OnLanguageChanged;
+            _localization = null;
+        }
 
         if (_taskbarIcon != null)
         {

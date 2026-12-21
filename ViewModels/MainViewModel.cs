@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using AkiLink.Models;
@@ -18,18 +18,21 @@ public enum ViewType
     Settings
 }
 
-public partial class MainViewModel : ObservableObject
+public partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly IBluetoothAudioService _btService;
     private readonly IAudioVolumeService _volumeService;
     private readonly ISettingsService _settingsService;
-    private readonly IDialogService? _dialogService;
+    private readonly IAutoStartService _autoStartService;
     private INotificationService? _notificationService;
     private bool _isUpdatingVolume;
     private bool _isUpdatingMuted;
     private bool _isLoadingSettings;
+    private bool _disposed;
     private float _savedVolume = 0.75f;
     private bool _savedIsMuted;
+    private string? _statusMessageKey;
+    private object[] _statusMessageArgs = Array.Empty<object>();
 
     /// <summary>
     /// True while a Connect is awaiting the Bluetooth service. Guards against
@@ -77,12 +80,12 @@ public partial class MainViewModel : ObservableObject
         IBluetoothAudioService btService,
         IAudioVolumeService volumeService,
         ISettingsService settingsService,
-        IDialogService? dialogService = null)
+        IAutoStartService? autoStartService = null)
     {
         _btService = btService;
         _volumeService = volumeService;
         _settingsService = settingsService;
-        _dialogService = dialogService;
+        _autoStartService = autoStartService ?? new RegistryAutoStartService();
 
         // Suppress SaveSettings() while initializing and loading persisted settings.
         // Without this guard, property-change handlers fire during construction and
@@ -91,8 +94,6 @@ public partial class MainViewModel : ObservableObject
         _isLoadingSettings = true;
 
         Devices = new ObservableCollection<BluetoothDeviceInfo>();
-        ConnectionHistory = new ObservableCollection<ConnectionHistoryEntry>();
-        ConnectionHistory.CollectionChanged += (_, _) => HasHistory = ConnectionHistory.Count > 0;
         CodecSettings = new AudioCodecSettings();
         CodecSettings.PropertyChanged += (_, e) =>
         {
@@ -115,6 +116,9 @@ public partial class MainViewModel : ObservableObject
 
         // Load persisted settings (used as defaults for Volume/IsMuted)
         LoadSettings();
+
+        ConnectionStateText = LocalizationService.GetString("StatusDisconnected");
+        LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
 
         // Push initial codec preferences to the service
         _btService.ConfigureCodec(CodecSettings);
@@ -150,8 +154,15 @@ public partial class MainViewModel : ObservableObject
     private ObservableCollection<BluetoothDeviceInfo> _devices;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelectedDevice))]
     [NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
     private BluetoothDeviceInfo? _selectedDevice;
+
+    /// <summary>
+    /// True while a device is selected — used by XAML to show the selected-device
+    /// info block (WPF's built-in bool→visibility converter cannot test an object).
+    /// </summary>
+    public bool HasSelectedDevice => SelectedDevice is not null;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
@@ -159,7 +170,7 @@ public partial class MainViewModel : ObservableObject
     private bool _isConnected;
 
     [ObservableProperty]
-    private string _connectionStateText = "Disconnected";
+    private string _connectionStateText = string.Empty;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
@@ -255,73 +266,84 @@ public partial class MainViewModel : ObservableObject
         CodecSettings.TransmissionMode = mode;
     }
 
-    // ─── Connection History ──────────────────────────────
-
-    [ObservableProperty]
-    private ObservableCollection<ConnectionHistoryEntry> _connectionHistory;
-
-    [ObservableProperty]
-    private bool _hasHistory;
-
-    [RelayCommand]
-    private void ClearHistory()
-    {
-        var confirmed = _dialogService?.ShowConfirm(
-            T("ConfirmClearHistory"),
-            T("ConfirmClearHistoryMessage")) ?? true;
-        if (!confirmed) return;
-
-        ConnectionHistory.Clear();
-        HasHistory = ConnectionHistory.Count > 0;
-    }
-
-    [RelayCommand]
-    private void DeleteHistoryEntry(ConnectionHistoryEntry entry)
-    {
-        ConnectionHistory.Remove(entry);
-        HasHistory = ConnectionHistory.Count > 0;
-    }
-
-    /// <summary>
-    /// Add an entry to the connection history log.
-    /// </summary>
-    private void AddHistoryEntry(string deviceName, ConnectionEventType eventType, string? detail = null)
-    {
-        var entry = new ConnectionHistoryEntry(DateTime.Now, deviceName, eventType, detail);
-        ConnectionHistory.Insert(0, entry);
-        HasHistory = ConnectionHistory.Count > 0;
-    }
-
     // ─── Commands ────────────────────────────────────────
 
     [RelayCommand]
     private async Task RefreshDevices()
     {
         IsScanning = true;
-        StatusMessage = T("StatusScanning");
+        SetStatus("StatusScanning");
 
         try
         {
             var devices = await _btService.ScanDevicesAsync();
-            Devices.Clear();
-            foreach (var device in devices)
-            {
-                Devices.Add(new BluetoothDeviceInfo(device));
-            }
+            var snapshot = devices.Select(d => new BluetoothDeviceInfo(d)).ToList();
+            ApplyDeviceSnapshot(snapshot);
 
-            HasDevices = Devices.Count > 0;
-            StatusMessage = HasDevices
-                ? T("StatusFound", Devices.Count)
-                : T("StatusNoDevices");
+            if (HasDevices)
+                SetStatus("StatusFound", Devices.Count);
+            else
+                SetStatus("StatusNoDevices");
         }
         catch (Exception ex)
         {
-            StatusMessage = T("StatusErrorMsg", ex.Message);
+            SetStatus("StatusErrorMsg", ex.Message);
         }
         finally
         {
             IsScanning = false;
         }
+    }
+
+    /// <summary>
+    /// Replaces the Devices collection with a fresh scan snapshot while preserving
+    /// existing instances (so selection and the per-device IsConnected flag survive
+    /// a refresh), and retains the connected device even if it is missing from the
+    /// scan results.
+    /// </summary>
+    internal void ApplyDeviceSnapshot(IReadOnlyList<BluetoothDeviceInfo> snapshot)
+    {
+        var selectedId = SelectedDevice?.Id;
+        var existing = new Dictionary<string, BluetoothDeviceInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (var device in Devices)
+        {
+            existing[device.Id] = device;
+        }
+
+        var rebuilt = new List<BluetoothDeviceInfo>(snapshot.Count);
+        foreach (var item in snapshot)
+        {
+            if (existing.TryGetValue(item.Id, out var kept))
+            {
+                rebuilt.Add(kept);
+            }
+            else
+            {
+                if (_connectedDevice is not null &&
+                    string.Equals(item.Id, _connectedDevice.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    item.IsConnected = true;
+                }
+                rebuilt.Add(item);
+            }
+        }
+
+        if (_connectedDevice is not null &&
+            !rebuilt.Any(d => string.Equals(d.Id, _connectedDevice.Id, StringComparison.OrdinalIgnoreCase)))
+        {
+            rebuilt.Add(_connectedDevice);
+        }
+
+        Devices.Clear();
+        foreach (var device in rebuilt)
+        {
+            Devices.Add(device);
+        }
+        HasDevices = Devices.Count > 0;
+
+        SelectedDevice = selectedId is null
+            ? null
+            : Devices.FirstOrDefault(d => string.Equals(d.Id, selectedId, StringComparison.OrdinalIgnoreCase));
     }
 
     [RelayCommand(CanExecute = nameof(CanConnect))]
@@ -337,15 +359,15 @@ public partial class MainViewModel : ObservableObject
         var deviceName = target.Name;
         try
         {
-            StatusMessage = T("StatusConnectingTo", deviceName);
+            SetStatus("StatusConnectingTo", deviceName);
 
             var success = await _btService.ConnectAsync(target.Id);
 
             if (success)
             {
                 IsConnected = true;
-                ConnectionStateText = T("StatusConnected");
-                StatusMessage = T("StatusConnectedTo", deviceName);
+                ConnectionStateText = LocalizationService.GetString("StatusConnected");
+                SetStatus("StatusConnectedTo", deviceName);
 
                 // Flag the selected device as connected in the device list.
                 _connectedDevice = target;
@@ -358,19 +380,33 @@ public partial class MainViewModel : ObservableObject
 
                 if (AutoReconnect)
                 {
-                    await _btService.StartAutoReconnectAsync(target.Id);
+                    // Fire-and-forget: StartAutoReconnectAsync runs its own loop and
+                    // may never complete. Awaiting it here would keep IsConnecting
+                    // true (and the Connect command disabled) forever after a drop.
+                    _ = StartAutoReconnectInBackground(target.Id);
                 }
             }
         }
         catch (Exception ex)
         {
-            StatusMessage = T("StatusErrorMsg", ex.Message);
-            AddHistoryEntry(deviceName, ConnectionEventType.Error, ex.Message);
+            SetStatus("StatusErrorMsg", ex.Message);
             System.Diagnostics.Debug.WriteLine($"[AkiLink] Connect threw: {ex}");
         }
         finally
         {
             IsConnecting = false;
+        }
+    }
+
+    private async Task StartAutoReconnectInBackground(string deviceId)
+    {
+        try
+        {
+            await _btService.StartAutoReconnectAsync(deviceId);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[AkiLink] Auto-reconnect loop faulted: {ex}");
         }
     }
 
@@ -380,8 +416,6 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanDisconnect))]
     private void Disconnect()
     {
-        var deviceName = SelectedDevice?.Name ?? "Unknown";
-
         // Mark this as user-initiated so the Closed state event that follows
         // is not surfaced as an "unexpected drop" desktop notification.
         _userInitiatedDisconnect = true;
@@ -390,8 +424,8 @@ public partial class MainViewModel : ObservableObject
         _btService.StopAutoReconnect();
 
         IsConnected = false;
-        ConnectionStateText = T("StatusDisconnected");
-        StatusMessage = T("StatusDisconnectedMsg");
+        ConnectionStateText = LocalizationService.GetString("StatusDisconnected");
+        SetStatus("StatusDisconnectedMsg");
 
         // Clear the per-device connected flag on the device that actually held the
         // connection, even if the selection changed since it was opened.
@@ -481,7 +515,7 @@ public partial class MainViewModel : ObservableObject
         }
         else if (IsConnected && SelectedDevice != null)
         {
-            _ = _btService.StartAutoReconnectAsync(SelectedDevice.Id);
+            _ = StartAutoReconnectInBackground(SelectedDevice.Id);
         }
         if (!_isLoadingSettings) SaveSettings();
     }
@@ -491,43 +525,15 @@ public partial class MainViewModel : ObservableObject
         if (!_isLoadingSettings) SaveSettings();
     }
 
-    /// <summary>
-    /// The HKCU Run key — the standard per-user auto-start location. Writing here
-    /// requires no elevation and survives until the user removes the entry.
-    /// </summary>
-    private const string AutoStartRunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-
     partial void OnAutoStartWithWindowsChanged(bool value)
     {
-        try
-        {
-            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(AutoStartRunKey);
-            if (key is null) return;
+        // Loading persisted settings must never touch the registry — the user
+        // may have edited the Run entry manually (Task Manager / RegEdit), and
+        // test hosts must not be registered to launch at sign-in.
+        if (_isLoadingSettings) return;
 
-            if (value)
-            {
-                // Quote the executable path — it can contain spaces (e.g. under
-                // "Program Files (x86)" or a user directory). Environment.ProcessPath
-                // returns the actual running exe (handles single-file publish).
-                var exePath = Environment.ProcessPath;
-                if (!string.IsNullOrWhiteSpace(exePath))
-                {
-                    key.SetValue("AkiLink", $"\"{exePath}\"");
-                }
-            }
-            else
-            {
-                key.DeleteValue("AkiLink", throwOnMissingValue: false);
-            }
-        }
-        catch (Exception ex)
-        {
-            // Registry access failure (e.g. policy-restricted environment) must
-            // never crash the app — the setting simply won't apply this time.
-            System.Diagnostics.Debug.WriteLine($"[AkiLink] Failed to update auto-start registry: {ex.Message}");
-        }
-
-        if (!_isLoadingSettings) SaveSettings();
+        _autoStartService.SetEnabled(value);
+        SaveSettings();
     }
 
     partial void OnSelectedDeviceChanged(BluetoothDeviceInfo? value)
@@ -594,24 +600,38 @@ public partial class MainViewModel : ObservableObject
     // ─── Locale String Helper ────────────────────────────
 
     /// <summary>
-    /// Resolve a localized string by key from the current locale ResourceDictionary.
-    /// Falls back to the key itself if not found.
+    /// Records the key + arguments of the current status message so it can be
+    /// re-resolved in the new language when the user switches languages.
     /// </summary>
-    private static string T(string key, params object[] args)
+    private void SetStatus(string key, params object[] args)
     {
-        var template = System.Windows.Application.Current?.TryFindResource(key) as string;
-        if (template == null) return key;
-        if (args.Length == 0) return template;
-        try
+        _statusMessageKey = key;
+        _statusMessageArgs = args;
+        StatusMessage = LocalizationService.GetString(key, args);
+    }
+
+    private void OnLanguageChanged()
+    {
+        var localizedState = ConnectionState switch
         {
-            return string.Format(template, args);
+            AudioPlaybackConnectionState.Closed => LocalizationService.GetString("StatusDisconnected"),
+            AudioPlaybackConnectionState.Opened => LocalizationService.GetString("StatusConnected"),
+            _ => LocalizationService.GetString("UnknownDevice")
+        };
+        if (ConnectionStateText != localizedState)
+            ConnectionStateText = localizedState;
+        else
+            OnPropertyChanged(nameof(ConnectionStateText));
+
+        if (_statusMessageKey is not null)
+        {
+            StatusMessage = LocalizationService.GetString(_statusMessageKey, _statusMessageArgs);
         }
-        catch (FormatException)
+
+        // Re-publish quality labels (codec/latency text is localized by the service).
+        if (IsConnected)
         {
-            // External strings (Bluetooth/WinRT error messages) can contain
-            // stray '{' that break string.Format — fall back to the raw
-            // template rather than losing the status update entirely.
-            return template;
+            _btService.ConfigureCodec(CodecSettings);
         }
     }
 
@@ -637,12 +657,8 @@ public partial class MainViewModel : ObservableObject
         {
             await DispatchAsync(() =>
             {
-                Devices.Clear();
-                foreach (var device in devices)
-                {
-                    Devices.Add(new BluetoothDeviceInfo(device));
-                }
-                HasDevices = Devices.Count > 0;
+                var snapshot = devices.Select(d => new BluetoothDeviceInfo(d)).ToList();
+                ApplyDeviceSnapshot(snapshot);
             });
         }
         catch { /* Suppress exceptions from async void event handlers */ }
@@ -659,15 +675,14 @@ public partial class MainViewModel : ObservableObject
                 IsConnected = state == AudioPlaybackConnectionState.Opened;
                 ConnectionStateText = state switch
                 {
-                    AudioPlaybackConnectionState.Closed => T("StatusDisconnected"),
-                    AudioPlaybackConnectionState.Opened => T("StatusConnected"),
-                    _ => "Unknown"
+                    AudioPlaybackConnectionState.Closed => LocalizationService.GetString("StatusDisconnected"),
+                    AudioPlaybackConnectionState.Opened => LocalizationService.GetString("StatusConnected"),
+                    _ => LocalizationService.GetString("UnknownDevice")
                 };
                 ConnectCommand.NotifyCanExecuteChanged();
                 DisconnectCommand.NotifyCanExecuteChanged();
 
-                // Log state changes with the selected device name
-                var deviceName = SelectedDevice?.Name ?? "Unknown";
+                var deviceName = SelectedDevice?.Name ?? LocalizationService.GetString("UnknownDevice");
                 if (state == AudioPlaybackConnectionState.Opened)
                 {
                     // Track the device that owns the connection and flag it in the
@@ -675,12 +690,12 @@ public partial class MainViewModel : ObservableObject
                     // instance, so this re-flags the same entry.
                     _connectedDevice = SelectedDevice;
                     if (_connectedDevice != null) _connectedDevice.IsConnected = true;
-                    AddHistoryEntry(deviceName, ConnectionEventType.Connected);
 
                     // Desktop notification: connection established (manual connect,
                     // auto-reconnect, or startup auto-connect).
                     _notificationService?.ShowNotification(
-                        T("AppTitle"), T("NotificationConnected", deviceName));
+                        LocalizationService.GetString("AppTitle"),
+                        LocalizationService.GetString("NotificationConnected", deviceName));
                 }
                 else if (state == AudioPlaybackConnectionState.Closed)
                 {
@@ -694,15 +709,14 @@ public partial class MainViewModel : ObservableObject
                     }
                     if (previousState == AudioPlaybackConnectionState.Opened)
                     {
-                        AddHistoryEntry(deviceName, ConnectionEventType.Disconnected);
-
                         // Desktop notification: unexpected drop (device out of range,
                         // link lost). User-initiated disconnects are suppressed via
                         // the flag set in Disconnect().
                         if (!_userInitiatedDisconnect)
                         {
                             _notificationService?.ShowNotification(
-                                T("AppTitle"), T("NotificationDisconnected", deviceName));
+                                LocalizationService.GetString("AppTitle"),
+                                LocalizationService.GetString("NotificationDisconnected", deviceName));
                         }
                     }
                     _userInitiatedDisconnect = false;
@@ -718,9 +732,7 @@ public partial class MainViewModel : ObservableObject
         {
             await DispatchAsync(() =>
             {
-                StatusMessage = T("StatusErrorMsg", message);
-                var deviceName = SelectedDevice?.Name ?? "Unknown";
-                AddHistoryEntry(deviceName, ConnectionEventType.Error, message);
+                SetStatus("StatusErrorMsg", message);
             });
         }
         catch { /* Suppress exceptions from async void event handlers */ }
@@ -786,8 +798,13 @@ public partial class MainViewModel : ObservableObject
 
                 // Build a compact display string: "AAC · 48.0 kHz · ~80 ms"
                 var parts = new List<string>(3);
-                if (quality.CodecInUse is { Length: > 0 } codec && !string.Equals(codec, "Auto", StringComparison.OrdinalIgnoreCase))
+                var autoLabel = LocalizationService.GetString("CodecAuto");
+                if (quality.CodecInUse is { Length: > 0 } codec
+                    && !string.Equals(codec, autoLabel, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(codec, "Auto", StringComparison.OrdinalIgnoreCase))
+                {
                     parts.Add(codec);
+                }
                 if (quality.SampleRate is { Length: > 0 } sr)
                     parts.Add(sr);
                 if (quality.Latency is { Length: > 0 } lat)
@@ -797,5 +814,22 @@ public partial class MainViewModel : ObservableObject
             });
         }
         catch { /* Suppress exceptions from async void event handlers */ }
+    }
+
+    // ─── IDisposable ────────────────────────────────────
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+
+        LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;
+        _btService.DevicesUpdated -= OnBtDevicesUpdated;
+        _btService.StateChanged -= OnBtStateChanged;
+        _btService.ErrorOccurred -= OnBtErrorOccurred;
+        _btService.LogMessage -= OnBtLogMessage;
+        _btService.QualityUpdated -= OnBtQualityUpdated;
+        _volumeService.VolumeChanged -= OnVolumeServiceVolumeChanged;
+        _volumeService.MuteChanged -= OnVolumeServiceMuteChanged;
     }
 }

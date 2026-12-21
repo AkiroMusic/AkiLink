@@ -1,4 +1,4 @@
-<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!-- ═══════════════════════════════════════════
@@ -34,11 +34,7 @@
     <SolidColorBrush x:Key="ThemeCard"              Color="{StaticResource DarkCard}" />
     <SolidColorBrush x:Key="ThemePrimary"           Color="{StaticResource DarkPrimary}" />
     <SolidColorBrush x:Key="ThemeAccent"            Color="{StaticResource DarkPrimary}" />
-    <SolidColorBrush x:Key="ThemeAccentSecondary"   Color="{StaticResource DarkAccentSecondary}" />
-    <SolidColorBrush x:Key="ThemeAccentTertiary"    Color="{StaticResource DarkAccentTertiary}" />
-    <SolidColorBrush x:Key="ThemeWarning"           Color="{StaticResource DarkWarning}" />
     <SolidColorBrush x:Key="ThemeError"             Color="{StaticResource DarkError}" />
-    <SolidColorBrush x:Key="ThemeSuccess"           Color="{StaticResource DarkSuccess}" />
     <SolidColorBrush x:Key="ThemeText"              Color="{StaticResource DarkText}" />
     <SolidColorBrush x:Key="ThemeTextSecondary"     Color="{StaticResource DarkTextSecondary}" />
     <SolidColorBrush x:Key="ThemeTextTertiary"      Color="{StaticResource DarkTextTertiary}" />
@@ -55,16 +51,12 @@
     <SolidColorBrush x:Key="GlassInnerLine"         Color="#14FFFFFF" />  <!-- rgba(255,255,255,0.08) -->
 
     <!-- Theme glass brushes (kept for compatibility, tuned to the new surface) -->
-    <SolidColorBrush x:Key="ThemeSurfaceGlass"      Color="{StaticResource GlassBackground}" />
     <SolidColorBrush x:Key="ThemeCardGlass"         Color="{StaticResource GlassBackgroundStrong}" />
     <SolidColorBrush x:Key="ThemePrimaryGlass"      Color="#886C8CFF" />
-    <SolidColorBrush x:Key="ThemeAccentGlass"       Color="#886C8CFF" />
-    <SolidColorBrush x:Key="ThemeAccentSecondaryGlass" Color="#88A78BFA" />
 
     <!-- Accent tints for active pills / chips -->
     <SolidColorBrush x:Key="ThemePrimaryTint"       Color="#2E6C8CFF" />  <!-- 18% accent (Material 3 active pill) -->
     <SolidColorBrush x:Key="ThemePrimaryTintHover"  Color="#3D86A3FF" />  <!-- 24% accent-hover -->
-    <SolidColorBrush x:Key="ThemeAccentSecondaryTint" Color="#1FA78BFA" />
 
     <!-- ═══════════════════════════════════════════
          LIGHT THEME
@@ -89,25 +81,6 @@
     <Color x:Key="LightSurfaceAlt">#F1F5F9</Color>
     <Color x:Key="LightOverlay">#FFFFFF</Color>
 
-    <SolidColorBrush x:Key="LightThemeBackground"        Color="{StaticResource LightBackground}" />
-    <SolidColorBrush x:Key="LightThemeSurface"           Color="{StaticResource LightSurface}" />
-    <SolidColorBrush x:Key="LightThemeSurface2"          Color="{StaticResource LightSurface2}" />
-    <SolidColorBrush x:Key="LightThemeCard"              Color="{StaticResource LightCard}" />
-    <SolidColorBrush x:Key="LightThemePrimary"           Color="{StaticResource LightPrimary}" />
-    <SolidColorBrush x:Key="LightThemeAccent"            Color="{StaticResource LightAccent}" />
-    <SolidColorBrush x:Key="LightThemeAccentSecondary"   Color="{StaticResource LightAccentSecondary}" />
-    <SolidColorBrush x:Key="LightThemeAccentTertiary"    Color="{StaticResource LightAccentTertiary}" />
-    <SolidColorBrush x:Key="LightThemeWarning"           Color="{StaticResource LightWarning}" />
-    <SolidColorBrush x:Key="LightThemeError"             Color="{StaticResource LightError}" />
-    <SolidColorBrush x:Key="LightThemeSuccess"           Color="{StaticResource LightSuccess}" />
-    <SolidColorBrush x:Key="LightThemeText"              Color="{StaticResource LightText}" />
-    <SolidColorBrush x:Key="LightThemeTextSecondary"     Color="{StaticResource LightTextSecondary}" />
-    <SolidColorBrush x:Key="LightThemeTextTertiary"      Color="{StaticResource LightTextTertiary}" />
-    <SolidColorBrush x:Key="LightThemeBorder"            Color="{StaticResource LightBorder}" />
-    <SolidColorBrush x:Key="LightThemeHover"             Color="{StaticResource LightHover}" />
-    <SolidColorBrush x:Key="LightThemePressed"           Color="{StaticResource LightPressed}" />
-    <SolidColorBrush x:Key="LightThemeSurfaceAlt"        Color="{StaticResource LightSurfaceAlt}" />
-    <SolidColorBrush x:Key="LightThemeOverlay"           Color="{StaticResource LightOverlay}" />
 
     <!-- ═══════════════════════════════════════════
          STATUS COLORS (Shared across themes)
@@ -119,8 +92,6 @@
     <SolidColorBrush x:Key="BrushStatusConnected"        Color="{StaticResource ConnectedGreen}" />
     <SolidColorBrush x:Key="BrushStatusDisconnected"     Color="{StaticResource DisconnectedGray}" />
     <SolidColorBrush x:Key="BrushStatusConnecting"       Color="{StaticResource ConnectingOrange}" />
-    <SolidColorBrush x:Key="StatusConnectedGlow"    Color="#4422C55E" />
-    <SolidColorBrush x:Key="StatusConnectingGlow"   Color="#44F59E0B" />
 
     <!-- ═══════════════════════════════════════════
          SHARED UTILITY COLORS
@@ -130,12 +101,7 @@
     <Color x:Key="Transparent">#00000000</Color>
 
     <SolidColorBrush x:Key="BrushWhite"             Color="{StaticResource PureWhite}" />
-    <SolidColorBrush x:Key="BrushBlack"             Color="{StaticResource PureBlack}" />
     <SolidColorBrush x:Key="BrushTransparent"       Color="{StaticResource Transparent}" />
 
     <!-- Shadows: layered, tinted with deep blue rgba(4,6,12,α) per spec -->
-    <SolidColorBrush x:Key="ShadowColor"            Color="#4004060C" />
-    <SolidColorBrush x:Key="ShadowColorLight"       Color="#2004060C" />
-    <SolidColorBrush x:Key="GlowColorPrimary"       Color="#336C8CFF" />
-    <SolidColorBrush x:Key="GlowColorAccent"        Color="#336C8CFF" />
 </ResourceDictionary>

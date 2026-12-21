@@ -1,10 +1,11 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using AkiLink.Services;
 
 namespace AkiLink;
 
@@ -17,6 +18,8 @@ public partial class MainWindow : Window
     /// </summary>
     internal bool AllowClose { get; set; }
 
+    private bool _subscribedToLanguage;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -24,6 +27,46 @@ public partial class MainWindow : Window
 
         // Fix maximized window extending past the taskbar with WindowChrome
         SourceInitialized += OnSourceInitialized;
+
+        Loaded += (_, _) =>
+        {
+            if (_subscribedToLanguage) return;
+            _subscribedToLanguage = true;
+            LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
+            UpdateWindowControlTooltips();
+        };
+        Closed += (_, _) =>
+        {
+            if (!_subscribedToLanguage) return;
+            _subscribedToLanguage = false;
+            LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;
+        };
+    }
+
+    private void OnLanguageChanged()
+    {
+        // The window is created on the UI thread and LanguageChanged fires on
+        // whichever thread changed the language; marshal back for safety.
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(UpdateWindowControlTooltips);
+            return;
+        }
+        UpdateWindowControlTooltips();
+    }
+
+    private void UpdateWindowControlTooltips()
+    {
+        if (MaximizeButton != null)
+        {
+            MaximizeButton.ToolTip = WindowState == WindowState.Maximized
+                ? LocalizationService.GetString("WindowRestore")
+                : LocalizationService.GetString("WindowMaximize");
+        }
+        if (MinimizeButton != null)
+            MinimizeButton.ToolTip = LocalizationService.GetString("WindowMinimize");
+        if (CloseButton != null)
+            CloseButton.ToolTip = LocalizationService.GetString("WindowClose");
     }
 
     // ─── Maximize fix (WM_GETMINMAXINFO) ─────────────────
@@ -180,7 +223,9 @@ public partial class MainWindow : Window
         if (MaximizeButton != null)
         {
             MaximizeButton.Content = WindowState == WindowState.Maximized ? "❐" : "□";
-            MaximizeButton.ToolTip = WindowState == WindowState.Maximized ? "Restore" : "Maximize";
+            MaximizeButton.ToolTip = WindowState == WindowState.Maximized
+                ? LocalizationService.GetString("WindowRestore")
+                : LocalizationService.GetString("WindowMaximize");
         }
 
         // Minimize to tray instead of taskbar

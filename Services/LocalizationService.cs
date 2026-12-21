@@ -30,27 +30,33 @@ public sealed class LocalizationService : INotifyPropertyChanged
         }
     }
 
-    /// <summary>
-    /// Human-readable language name for the current locale.
-    /// </summary>
-    public string LanguageName => CurrentCulture switch
-    {
-        "zh-CN" => "中文",
-        _ => "English"
-    };
-
-    /// <summary>
-    /// Human-readable language name in the current UI language.
-    /// </summary>
-    public string LanguageNameLocal => CurrentCulture switch
-    {
-        "zh-CN" => "中文",
-        _ => "English"
-    };
-
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    /// <summary>Raised after CurrentCulture changes so code-behind can refresh non-XAML strings.</summary>
+    public event Action? LanguageChanged;
+
     private LocalizationService() { }
+
+    /// <summary>
+    /// Resolve a localized string by key from the merged locale dictionary.
+    /// Works without a WPF Application (unit tests) by falling back to the key.
+    /// </summary>
+    public static string GetString(string key, params object[] args)
+    {
+        var template = Application.Current?.TryFindResource(key) as string;
+        if (template == null) return key;
+        if (args.Length == 0) return template;
+        try
+        {
+            return string.Format(template, args);
+        }
+        catch (FormatException)
+        {
+            // External strings (Bluetooth/WinRT error messages) can contain
+            // stray '{' that break string.Format — fall back to the raw template.
+            return template;
+        }
+    }
 
     /// <summary>
     /// Change the application UI language. Loads the matching ResourceDictionary
@@ -62,30 +68,34 @@ public sealed class LocalizationService : INotifyPropertyChanged
             culture = DefaultCulture;
 
         var app = Application.Current;
-        if (app == null) return;
-
-        var localeUri = new Uri($"Resources/Locale.{culture}.xaml", UriKind.Relative);
-        var newDict = new ResourceDictionary { Source = localeUri };
-
-        // Find and replace the existing locale dictionary (keyed by "LocaleDictionary")
-        var merged = app.Resources.MergedDictionaries;
-        for (int i = merged.Count - 1; i >= 0; i--)
+        if (app != null)
         {
-            var dict = merged[i];
-            if (dict.Source != null && dict.Source.OriginalString.Contains("/Locale."))
+            var localeUri = new Uri($"Resources/Locale.{culture}.xaml", UriKind.Relative);
+            var newDict = new ResourceDictionary { Source = localeUri };
+
+            // Find and replace the existing locale dictionary (by Source containing "/Locale.").
+            var merged = app.Resources.MergedDictionaries;
+            for (int i = merged.Count - 1; i >= 0; i--)
             {
-                merged.RemoveAt(i);
-                break;
+                var dict = merged[i];
+                if (dict.Source != null && dict.Source.OriginalString.Contains("/Locale."))
+                {
+                    merged.RemoveAt(i);
+                    break;
+                }
             }
+
+            merged.Add(newDict);
         }
 
-        merged.Add(newDict);
-
+        var changed = !string.Equals(_currentCulture, culture, StringComparison.OrdinalIgnoreCase);
         CurrentCulture = culture;
         CultureInfo.CurrentUICulture = new CultureInfo(culture);
         CultureInfo.CurrentCulture = new CultureInfo(culture);
 
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LanguageName)));
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LanguageNameLocal)));
+        if (changed)
+        {
+            LanguageChanged?.Invoke();
+        }
     }
 }

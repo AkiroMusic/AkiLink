@@ -221,7 +221,7 @@ public sealed class BluetoothAudioService : IBluetoothAudioService
             if (cancellationToken.IsCancellationRequested)
             {
                 connection.StateChanged -= OnConnectionStateChanged;
-                connection.Dispose();
+                await TrackDispose(connection);
                 FireLog("ConnectAsync cancelled after StartAsync — connection discarded.");
                 return false;
             }
@@ -234,7 +234,7 @@ public sealed class BluetoothAudioService : IBluetoothAudioService
             catch (Exception ex)
             {
                 connection.StateChanged -= OnConnectionStateChanged;
-                connection.Dispose();
+                await TrackDispose(connection);
                 FireError($"Failed to open audio connection: {ex.Message}");
                 FireLog($"OpenAsync threw: {ex}");
                 if (attempt < maxRetries)
@@ -250,7 +250,7 @@ public sealed class BluetoothAudioService : IBluetoothAudioService
             if (cancellationToken.IsCancellationRequested)
             {
                 connection.StateChanged -= OnConnectionStateChanged;
-                connection.Dispose();
+                await TrackDispose(connection);
                 FireLog("ConnectAsync cancelled after OpenAsync — connection discarded.");
                 return false;
             }
@@ -258,7 +258,7 @@ public sealed class BluetoothAudioService : IBluetoothAudioService
             if (result.Status != AudioPlaybackConnectionOpenResultStatus.Success)
             {
                 connection.StateChanged -= OnConnectionStateChanged;
-                connection.Dispose();
+                await TrackDispose(connection);
 
                 var message = result.Status switch
                 {
@@ -445,13 +445,13 @@ public sealed class BluetoothAudioService : IBluetoothAudioService
             PreferredCodec.AAC => "AAC",
             PreferredCodec.AptX => "aptX",
             PreferredCodec.LDAC => "LDAC",
-            _ => "Auto"
+            _ => LocalizationService.GetString("CodecAuto")
         };
 
-        var bitrateLabel = CodecPreferences?.Bitrate ?? "Auto";
+        var bitrateLabel = CodecPreferences?.Bitrate ?? LocalizationService.GetString("BitrateAuto");
         var sampleRateLabel = CodecPreferences?.SampleRate is int sr
             ? $"{sr / 1000.0:F1} kHz"
-            : "—";
+            : LocalizationService.GetString("QualityUnavailable");
 
         // Signal strength: WinRT AudioPlaybackConnection does not expose RSSI,
         // so we leave SignalStrength null (signal bars in status bar simply
@@ -460,9 +460,9 @@ public sealed class BluetoothAudioService : IBluetoothAudioService
         // Latency: estimated from transmission mode preference, not measured.
         var latency = CodecPreferences?.TransmissionMode switch
         {
-            TransmissionMode.LowLatency => "~40 ms (est.)",
-            TransmissionMode.BestQuality => "~150 ms (est.)",
-            _ => "~80 ms (est.)"
+            TransmissionMode.LowLatency => LocalizationService.GetString("QualityLatencyLow"),
+            TransmissionMode.BestQuality => LocalizationService.GetString("QualityLatencyBest"),
+            _ => LocalizationService.GetString("QualityLatencyBalanced")
         };
 
         var quality = new ConnectionQuality
@@ -553,7 +553,7 @@ public sealed class BluetoothAudioService : IBluetoothAudioService
     /// WPF STA thread during shutdown can leave the Bluetooth adapter in an
     /// inconsistent state (intermittent connectivity until reboot).
     /// </summary>
-    private void TrackDispose(AudioPlaybackConnection connection)
+    private Task TrackDispose(AudioPlaybackConnection connection)
     {
         var disposeTask = Task.Run(() =>
         {
@@ -565,6 +565,7 @@ public sealed class BluetoothAudioService : IBluetoothAudioService
         {
             _pendingDisposeTask = disposeTask;
         }
+        return disposeTask;
     }
 
     /// <summary>
